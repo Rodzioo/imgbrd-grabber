@@ -2912,6 +2912,76 @@
           </property>
          </widget>
         </item>
+        <item row="19" column="0" colspan="2">
+         <widget class="QCheckBox" name="checkViewerUseMpv">
+          <property name="text">
+           <string>Use mpv for videos and animations (record while playing)</string>
+          </property>
+          <property name="toolTip">
+           <string>mpv reads ahead by up to 1 GiB to record VODs while keeping normal playback speed. Larger videos may finish recording at the end of playback. The mpv window stays open at EOF.</string>
+          </property>
+         </widget>
+        </item>
+        <item row="20" column="0">
+         <widget class="QLabel" name="labelMpvPath">
+          <property name="text">
+           <string>mpv executable</string>
+          </property>
+         </widget>
+        </item>
+        <item row="20" column="1">
+         <layout class="QHBoxLayout" name="layoutMpvPath">
+          <item>
+           <widget class="QLineEdit" name="lineMpvPath">
+            <property name="toolTip">
+             <string>Leave empty to run mpv from PATH.</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="buttonMpvPath">
+            <property name="text">
+             <string>Browse...</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="21" column="0">
+         <widget class="QLabel" name="labelMpvInputConf">
+          <property name="text">
+           <string>Custom input.conf</string>
+          </property>
+         </widget>
+        </item>
+        <item row="21" column="1">
+         <layout class="QHBoxLayout" name="layoutMpvInputConf">
+          <item>
+           <widget class="QLineEdit" name="lineMpvInputConf"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="buttonMpvInputConf">
+            <property name="text">
+             <string>Browse...</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="22" column="0">
+         <widget class="QLabel" name="labelMpvOptions">
+          <property name="text">
+           <string>Custom mpv options</string>
+          </property>
+         </widget>
+        </item>
+        <item row="22" column="1">
+         <widget class="QLineEdit" name="lineMpvOptions">
+          <property name="toolTip">
+           <string>Enter mpv command-line options, for example --hwdec=auto.</string>
+          </property>
+         </widget>
+        </item>
         <item row="15" column="0" colspan="2">
          <widget class="QCheckBox" name="checkViewerVideoControls">
           <property name="text">
@@ -6153,6 +6223,12 @@
   <tabstop>buttonImageBackgroundColor</tabstop>
   <tabstop>checkViewerScaleUp</tabstop>
   <tabstop>checkViewerUseVideoPlayer</tabstop>
+  <tabstop>checkViewerUseMpv</tabstop>
+  <tabstop>lineMpvPath</tabstop>
+  <tabstop>buttonMpvPath</tabstop>
+  <tabstop>lineMpvInputConf</tabstop>
+  <tabstop>buttonMpvInputConf</tabstop>
+  <tabstop>lineMpvOptions</tabstop>
   <tabstop>checkViewerRememberDrawer</tabstop>
   <tabstop>checkViewerRememberGeometry</tabstop>
   <tabstop>checkButtonPrev</tabstop>

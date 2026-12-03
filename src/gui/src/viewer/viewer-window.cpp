@@ -1,6 +1,7 @@
 #include "viewer/viewer-window.h"
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -12,9 +13,11 @@
 #include <QMouseEvent>
 #include <QMovie>
 #include <QPainter>
+#include <QSaveFile>
 #include <QScreen>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QTimer>
 #include <QUrl>
 #include <QVideoWidget>
 #include <QWheelEvent>
@@ -26,12 +29,14 @@
 #include "helpers.h"
 #include "image-context-menu.h"
 #include "logger.h"
+#include "loader/token.h"
 #include "main-window.h"
 #include "models/filtering/post-filter.h"
 #include "models/page.h"
 #include "models/pool.h"
 #include "models/profile.h"
 #include "models/site.h"
+#include "network/persistent-cookie-jar.h"
 #include "settings/options-window.h"
 #include "tabs/search-tab.h"
 #include "tag-context-menu.h"
@@ -43,6 +48,20 @@
 #include "viewer/details-window.h"
 #include "viewer/players/gif-player.h"
 #include "viewer/players/video-player.h"
+
+static QString fileMd5(const QString &path)
+{
+	QFile file(path);
+	if (!file.open(QFile::ReadOnly)) {
+		return {};
+	}
+
+	QCryptographicHash hash(QCryptographicHash::Md5);
+	if (!hash.addData(&file)) {
+		return {};
+	}
+	return QString::fromLatin1(hash.result().toHex());
+}
 
 
 ViewerWindow::ViewerWindow(QList<QSharedPointer<Image>> images, const QSharedPointer<Image> &image, Site *site, Profile *profile, MainWindow *parent, SearchTab *tab)
@@ -515,6 +534,8 @@ void ViewerWindow::openPoolId(Page *p)
 	m_loadedImage = false;
 	m_finished = false;
 	m_size = 0;
+	m_mpvProcess.clear();
+	m_mpvRecording = false;
 	m_labelImage->hide();
 	ui->verticalLayout->removeWidget(m_labelImage);
 
@@ -589,6 +610,12 @@ void ViewerWindow::setfavorite(const QString &tag)
 
 void ViewerWindow::load(bool force)
 {
+	if (usesMpv()) {
+		ui->progressBarDownload->hide();
+		launchMpv(m_image->url(), true);
+		return;
+	}
+
 	const Image::Size size = m_image->preferredDisplaySize();
 	log(QStringLiteral("Loading image from `%1`").arg(m_image->url(size).toString()));
 
@@ -613,6 +640,296 @@ void ViewerWindow::load(bool force)
 	if (!dwl->isRunning()) {
 		dwl->save();
 	}
+}
+
+bool ViewerWindow::isMpvMedia(const Image &image) const
+{
+	static const QStringList extensions {
+		"mkv", "mov", "avi", "m4v", "flv", "wmv", "mpg", "mpeg", "ogv",
+		"m3u8", "mpd", "ts", "mts", "m2ts", "m4s",
+	};
+	return image.isVideo() || !image.isAnimated().isEmpty() || extensions.contains(image.extension().toLower());
+}
+
+bool ViewerWindow::usesMpv() const
+{
+	return m_settings->value("Viewer/useMpv", false).toBool() && isMpvMedia(*m_image);
+}
+
+void ViewerWindow::launchMpv(const QUrl &url, bool record)
+{
+	if (m_mpvProcess && m_mpvProcess->state() != QProcess::NotRunning) {
+		return;
+	}
+
+	const QString captureId = QUuid::createUuid().toString(QUuid::Id128);
+	const QString capturePath = m_profile->tempPath() + QDir::separator() + "mpv-" + captureId;
+	const QString completionFile = capturePath + QDir::separator() + "complete";
+	const QString recorderScript = capturePath + QDir::separator() + "grabber-stream-record.lua";
+	QString extension = m_image->extension().toLower();
+	static const QStringList supportedExtensions {
+		"mp4", "webm", "mkv", "mov", "avi", "ts", "gif", "apng", "png",
+	};
+	if (extension == "m3u8" || extension == "mpd" || !supportedExtensions.contains(extension)) {
+		extension = "mkv";
+	}
+	const QString captureFile = capturePath + QDir::separator() + captureId + "." + extension;
+	if (record) {
+		const QString savePath = m_settings->value("Save/path").toString();
+		const QString saveFilename = m_settings->value("Save/filename").toString();
+		if (savePath.isEmpty() || saveFilename.isEmpty()) {
+			showLoadingError(tr("Set a save folder and filename format before using mpv recording."));
+			return;
+		}
+		if (!QDir().mkpath(capturePath)) {
+			showLoadingError(tr("Could not create temporary recording folder:\n%1").arg(capturePath));
+			return;
+		}
+		if (!QFile::copy(":/scripts/grabber-stream-record.lua", recorderScript)) {
+			showLoadingError(tr("Could not prepare mpv recording script."));
+			QDir(capturePath).removeRecursively();
+			return;
+		}
+	}
+
+	QStringList args = splitCommand(m_settings->value("Viewer/mpvOptions").toString());
+	args << "--no-config" << "--cache=yes" << "--ytdl=yes"
+		<< "--demuxer-max-bytes=1GiB" << "--keep-open=yes";
+
+	const QNetworkRequest request = m_site->makeRequest(url, m_image->pageUrl(), "image", m_image.data(), {}, false);
+	QStringList additionalHeaders;
+	for (const QByteArray &headerName : request.rawHeaderList()) {
+		const QString name = QString::fromLatin1(headerName);
+		const QString value = QString::fromUtf8(request.rawHeader(headerName));
+		if (name.compare("Referer", Qt::CaseInsensitive) == 0) {
+			args << "--referrer=" + value;
+		} else if (name.compare("User-Agent", Qt::CaseInsensitive) == 0) {
+			args << "--user-agent=" + value;
+		} else if (name.compare("Host", Qt::CaseInsensitive) != 0 && name.compare("Content-Length", Qt::CaseInsensitive) != 0) {
+			additionalHeaders << name + ": " + value;
+		}
+	}
+	if (!additionalHeaders.isEmpty()) {
+		args << "--http-header-fields=" + additionalHeaders.join(',');
+	}
+
+	if (record && m_site->cookieJar() != nullptr) {
+		const QList<QNetworkCookie> cookies = m_site->cookieJar()->cookiesForUrl(url);
+		if (!cookies.isEmpty()) {
+			QByteArray cookieFileData("# Netscape HTTP Cookie File\n");
+			for (const QNetworkCookie &cookie : cookies) {
+				const QString domain = cookie.domain();
+				const bool includeSubdomains = domain.startsWith('.');
+				const QString expires = cookie.isSessionCookie() ? "0" : QString::number(cookie.expirationDate().toSecsSinceEpoch());
+				cookieFileData += QStringLiteral("%1\t%2\t%3\t%4\t%5\t%6\t%7\n")
+					.arg(domain, includeSubdomains ? "TRUE" : "FALSE", cookie.path(),
+						cookie.isSecure() ? "TRUE" : "FALSE", expires,
+						QString::fromLatin1(cookie.name()), QString::fromLatin1(cookie.value()))
+					.toUtf8();
+			}
+
+			const QString cookiePath = capturePath + QDir::separator() + "cookies.txt";
+			QSaveFile cookieFile(cookiePath);
+			if (!cookieFile.open(QFile::WriteOnly)) {
+				showLoadingError(tr("Could not write temporary mpv cookies file:\n%1").arg(cookiePath));
+				QDir(capturePath).removeRecursively();
+				return;
+			}
+			if (!cookieFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) {
+				showLoadingError(tr("Could not secure temporary mpv cookies file:\n%1").arg(cookiePath));
+				QDir(capturePath).removeRecursively();
+				return;
+			}
+			if (cookieFile.write(cookieFileData) != cookieFileData.size() || !cookieFile.commit()) {
+				showLoadingError(tr("Could not write temporary mpv cookies file:\n%1").arg(cookiePath));
+				QDir(capturePath).removeRecursively();
+				return;
+			}
+			args << "--cookies=yes" << "--cookies-file=" + cookiePath
+				<< "--ytdl-raw-options=cookies=" + cookiePath;
+		}
+	}
+
+	const QString inputConf = m_settings->value("Viewer/mpvInputConf").toString();
+	if (!inputConf.isEmpty()) {
+		args << "--input-conf=" + inputConf;
+	}
+	if (record) {
+		QString escapedCaptureFile = captureFile;
+		escapedCaptureFile.replace(",", "\\,");
+		QString escapedCompletionFile = completionFile;
+		escapedCompletionFile.replace(",", "\\,");
+		args << "--script=" + recorderScript
+			<< "--script-opts=grabber-stream-record-record_file=" + escapedCaptureFile
+				+ ",grabber-stream-record-complete_file=" + escapedCompletionFile;
+	}
+	args << url.toString(QUrl::FullyEncoded);
+
+	auto *process = new QProcess(m_parent);
+	process->setProgram(m_settings->value("Viewer/mpvPath").toString().isEmpty()
+		? QStringLiteral("mpv")
+		: m_settings->value("Viewer/mpvPath").toString());
+	process->setArguments(args);
+	process->setStandardOutputFile(QProcess::nullDevice());
+	process->setStandardErrorFile(QProcess::nullDevice());
+
+	m_mpvProcess = process;
+	m_mpvRecording = record;
+	if (record) {
+		setButtonState(false, SaveButtonState::Saving);
+	}
+
+	const QPointer<ViewerWindow> viewer(this);
+	const QSharedPointer<Image> image = m_image;
+	Profile *profile = m_profile;
+	const QSharedPointer<bool> completed = QSharedPointer<bool>::create(false);
+	const QSharedPointer<bool> saved = QSharedPointer<bool>::create(false);
+	QPointer<QTimer> completionTimer = record ? new QTimer(m_parent) : nullptr;
+	if (completionTimer != nullptr) {
+		completionTimer->setInterval(250);
+	}
+	const auto showFailure = [viewer, image](const QString &message) {
+		log(message, Logger::Error);
+		if (viewer && viewer->m_image == image) {
+			viewer->m_mpvRecording = false;
+			viewer->setButtonState(false, SaveButtonState::Save);
+			viewer->showLoadingError(message);
+		}
+	};
+	const auto finalizeRecording = [=]() {
+		if (*completed) {
+			return;
+		}
+		*completed = true;
+		completionTimer->stop();
+
+		QFile::remove(capturePath + QDir::separator() + "cookies.txt");
+		QDir dir(capturePath);
+		if (!QFileInfo::exists(captureFile)) {
+			showFailure(tr("mpv closed without creating a stream recording."));
+			return;
+		}
+
+		const QFileInfo sourceInfo(captureFile);
+		const QString sourceMd5 = fileMd5(captureFile);
+		if (extension.isEmpty() || sourceInfo.size() <= 0 || sourceMd5.isEmpty()) {
+			showFailure(tr("Could not read the completed mpv recording:\n%1").arg(captureFile));
+			return;
+		}
+
+		QSettings *settings = profile->getSettings();
+		QMap<QString, Token> tokens = image->tokens(profile);
+		tokens.insert("ext", Token(extension, "jpg"));
+		tokens.insert("filetype", Token(extension, "jpg"));
+		tokens.insert("md5", Token(sourceMd5));
+		tokens.insert("md5_forced", Token(sourceMd5));
+		const QStringList destinations = Filename(settings->value("Save/filename").toString())
+			.path(tokens, profile, settings->value("Save/path").toString(), 1, Filename::Full);
+		if (destinations.isEmpty()) {
+			showFailure(tr("Could not generate the configured filename for the mpv recording."));
+			return;
+		}
+
+		image->setFileExtension(extension);
+		QString savedPath;
+		for (const QString &destination : destinations) {
+			QString finalPath = destination;
+			if (QFileInfo::exists(finalPath)) {
+				if (fileMd5(finalPath) != sourceMd5) {
+					showFailure(tr("A different file already exists at the mpv recording path:\n%1").arg(finalPath));
+					return;
+				}
+			} else {
+				if (!QDir().mkpath(QFileInfo(finalPath).absolutePath()) || !QFile::copy(captureFile, finalPath)) {
+					showFailure(tr("Could not move the mpv recording to:\n%1").arg(finalPath));
+					return;
+				}
+				finalPath = image->postSave(finalPath, Image::Size::Full, Image::SaveResult::Saved, false, true, 1);
+				if (finalPath.isEmpty() || !QFileInfo::exists(finalPath)) {
+					showFailure(tr("Grabber could not finish processing the mpv recording."));
+					return;
+				}
+			}
+
+			const QString finalMd5 = fileMd5(finalPath);
+			if (finalMd5.isEmpty()) {
+				showFailure(tr("Could not calculate the recording's MD5:\n%1").arg(finalPath));
+				return;
+			}
+			profile->addMd5(finalMd5, finalPath);
+			if (savedPath.isEmpty()) {
+				savedPath = finalPath;
+			}
+		}
+
+		image->setSavePath(savedPath, Image::Size::Full);
+		*saved = true;
+		dir.removeRecursively();
+		if (viewer && viewer->m_image == image) {
+			viewer->m_mpvRecording = false;
+			viewer->m_loadedImage = true;
+			viewer->m_finished = true;
+			viewer->m_imagePath = savedPath;
+			viewer->m_source = savedPath;
+			image->setTemporaryPath(savedPath, Image::Size::Full);
+			viewer->setButtonState(false, SaveButtonState::Saved);
+			viewer->setButtonState(true, SaveButtonState::Save);
+			viewer->updateWindowTitle();
+			if (viewer->m_pendingClose) {
+				viewer->close();
+			}
+		}
+	};
+
+	connect(process, &QProcess::errorOccurred, m_parent, [=](QProcess::ProcessError error) {
+		if (error != QProcess::FailedToStart || *completed) {
+			return;
+		}
+		*completed = true;
+		if (completionTimer != nullptr) {
+			completionTimer->stop();
+		}
+		showFailure(tr("Could not start mpv. Check the configured executable path."));
+		if (record) {
+			QDir(capturePath).removeRecursively();
+		}
+		if (completionTimer != nullptr) {
+			completionTimer->deleteLater();
+		}
+		process->deleteLater();
+	});
+
+	connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), m_parent,
+		[=](int, QProcess::ExitStatus) {
+			process->deleteLater();
+			if (!record) {
+				if (viewer && viewer->m_image == image) {
+					viewer->m_mpvRecording = false;
+				}
+				return;
+			}
+			completionTimer->stop();
+			if (!*completed) {
+				finalizeRecording();
+			}
+			if (*saved) {
+				QDir(capturePath).removeRecursively();
+			}
+			if (completionTimer != nullptr) {
+				completionTimer->deleteLater();
+			}
+		});
+
+	if (completionTimer != nullptr) {
+		connect(completionTimer, &QTimer::timeout, m_parent, [=]() {
+			if (QFileInfo::exists(completionFile)) {
+				finalizeRecording();
+			}
+		});
+		completionTimer->start();
+	}
+
+	process->start();
 }
 
 #define PERCENT 0.05
@@ -714,7 +1031,11 @@ void ViewerWindow::replyFinishedDetails()
 			m_loadedImage = true;
 			pendingUpdate();
 
-			draw();
+			if (usesMpv()) {
+				launchMpv(QUrl::fromLocalFile(imagePath), false);
+			} else {
+				draw();
+			}
 		}
 	}
 	// If the file does not exist, we have to load it
@@ -864,6 +1185,14 @@ void ViewerWindow::pendingUpdate()
 
 void ViewerWindow::draw()
 {
+	if (usesMpv()) {
+		m_displayImage = m_image->previewImage();
+		if (!m_displayImage.isNull()) {
+			update(false, true);
+		}
+		return;
+	}
+
 	// Videos don't get drawn
 	if (m_image->isVideo() && !m_settings->value("Viewer/useVideoPlayer", true).toBool()) {
 		return;
@@ -946,6 +1275,14 @@ void ViewerWindow::saveNQuit(bool fav)
 		return;
 	}
 
+	if (usesMpv() && !m_loadedImage) {
+		if (m_mpvRecording) {
+			m_pendingAction = fav ? PendingSaveFav : PendingSave;
+			m_pendingClose = true;
+		}
+		return;
+	}
+
 	setButtonState(fav, SaveButtonState::Saving);
 	m_pendingAction = fav ? PendingSaveFav : PendingSave;
 	m_pendingClose = true;
@@ -954,6 +1291,10 @@ void ViewerWindow::saveNQuit(bool fav)
 
 void ViewerWindow::saveImage(bool fav)
 {
+	if (usesMpv() && !m_loadedImage) {
+		return;
+	}
+
 	const SaveButtonState state = fav ? m_saveButtonStateFav : m_saveButtonState;
 	switch (state)
 	{
@@ -1091,6 +1432,10 @@ void ViewerWindow::saveImageNowSaved(QSharedPointer<Image> img, const QList<Imag
 
 void ViewerWindow::saveImageAs()
 {
+	if (usesMpv() && !m_loadedImage) {
+		return;
+	}
+
 	const Filename format(m_settings->value("Save/filename").toString());
 	const QStringList filenames = format.path(*m_image, m_profile);
 	const QString filename = filenames.first().section(QDir::separator(), -1);
@@ -1292,6 +1637,8 @@ void ViewerWindow::load(const QSharedPointer<Image> &image)
 	m_loadedImage = false;
 	m_source = "";
 	m_imagePath = "";
+	m_mpvProcess.clear();
+	m_mpvRecording = false;
 	m_image = image;
 	m_isAnimated = image->isAnimated();
 	m_size = 0;
@@ -1314,6 +1661,9 @@ void ViewerWindow::load(const QSharedPointer<Image> &image)
 		}
 
 		QSharedPointer<Image> img = m_images[pos];
+		if (isMpvMedia(*img) && m_settings->value("Viewer/useMpv", false).toBool()) {
+			continue;
+		}
 		bool downloaderExists = m_imageDownloaders.contains(img);
 		if (downloaderExists && forAbort) {
 			m_imageDownloaders[img]->abort();

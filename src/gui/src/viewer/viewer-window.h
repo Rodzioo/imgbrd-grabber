@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QPushButton>
+#include <QProcess>
 #include <QStackedWidget>
 #include <QtNetwork>
 #include <unordered_map>
@@ -111,6 +112,9 @@ class ViewerWindow : public QWidget
 
 	private:
 		void configureButtons();
+		bool usesMpv() const;
+		bool isMpvMedia(const Image &image) const;
+		void launchMpv(const QUrl &url, bool record);
 		void showThumbnail();
 		int firstNonBlacklisted(int direction);
 		Qt::Alignment getAlignments(const QString &type);
@@ -160,6 +164,8 @@ class ViewerWindow : public QWidget
 		SaveButtonState m_saveButtonState, m_saveButtonStateFav;
 
 		QMap<QSharedPointer<Image>, ImageDownloader*> m_imageDownloaders;
+		QPointer<QProcess> m_mpvProcess;
+		bool m_mpvRecording = false;
 
 		// Display
 		QString m_isAnimated;

@@ -79,6 +79,10 @@ function buildImageFromJson(raw: any): IImage | undefined {
     const authorId = raw.author && typeof raw.author === "object" ? raw.author.id : undefined;
     const createdAt = raw.created_at && typeof raw.created_at === "object" ? raw.created_at.s : raw.created_at;
     const tags = parseTags(raw.tags);
+    let previewUrl = raw.preview_url || undefined;
+    if (previewUrl && /\.avif(?:[?#]|$)/i.test(previewUrl) && raw.sample_url) {
+        previewUrl = raw.sample_url;
+    }
 
     const img: IImage = {
         id: id || undefined,
@@ -104,7 +108,7 @@ function buildImageFromJson(raw: any): IImage | undefined {
         sample_width: raw.sample_width,
         sample_height: raw.sample_height,
         sample_file_size: raw.sample_file_size,
-        preview_url: raw.preview_url || undefined,
+        preview_url: previewUrl,
         preview_width: raw.preview_width,
         preview_height: raw.preview_height,
         preview_file_size: raw.preview_file_size,
@@ -248,6 +252,18 @@ export const source: ISource = {
         },
         parenthesis: false,
         precedence: "or",
+    },
+    auth: {
+        oauth2: {
+            type: "oauth2",
+            authType: "password_json",
+            tokenUrl: "https://sankakuapi.com/auth/token",
+        },
+        oauth2_idol: {
+            type: "oauth2",
+            authType: "password_json",
+            tokenUrl: "https://i.sankakuapi.com/auth/token",
+        },
     },
     apis: {
         json: {
