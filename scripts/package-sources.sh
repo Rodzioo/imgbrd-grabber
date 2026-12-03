@@ -7,7 +7,7 @@ mkdir -p "$OUTPUT_DIR"
 for DIR in src/sites/*/; do
     NAME=$(basename "$DIR")
 
-    [[ $NAME =~ ^(Sankaku|Tumblr)$ ]] && continue
+    [[ $NAME =~ ^(Tumblr)$ ]] && continue
     [[ ! -f "$DIR/model.js" ]] && continue
 
     pushd "$DIR"

@@ -150,7 +150,6 @@ install(DIRECTORY "sites" DESTINATION "share/Grabber"
 	PATTERN "tslint.json" EXCLUDE
 	PATTERN "*.ts" EXCLUDE
 	PATTERN "resources" EXCLUDE
-	PATTERN "Sankaku" EXCLUDE
 	PATTERN "Tumblr" EXCLUDE)
 install(FILES "dist/linux/org.bionus.Grabber.desktop" DESTINATION "share/applications")
 install(FILES "dist/linux/hicolor/48x48/grabber.png" DESTINATION "share/icons/hicolor/48x48/apps")
