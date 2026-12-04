@@ -1,10 +1,9 @@
 version: 2
 
 updates:
-  - package-ecosystem: "github-actions"
+    package-ecosystem: "github-actions"
     target-branch: "develop"
     directory: "/"
     schedule: 
-      package-ecosystem: "Bundler",
-      package-ecosystem: "npm"
-      interval: "weekly"
+    package: "npm"
+    interval: "weekly"
