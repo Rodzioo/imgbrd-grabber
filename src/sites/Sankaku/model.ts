@@ -63,6 +63,20 @@ function parseTags(rawTags: any): ITag[] | undefined {
     return tags;
 }
 
+function isVideoUrl(url?: string): boolean {
+    return !!url && /\.(?:mp4|webm|mov|m4v|avi|mkv)(?:[?#]|$)/i.test(url);
+}
+
+function getApiError(json: any): string | undefined {
+    if (json && json.error) {
+        return String(json.error);
+    }
+    if (json && json.success === false) {
+        return String(json.code || json.message || "Unknown Sankaku API error");
+    }
+    return undefined;
+}
+
 /**
  * Convert a single post from the Sankaku API to Grabber's image format.
  *
@@ -80,8 +94,8 @@ function buildImageFromJson(raw: any): IImage | undefined {
     const createdAt = raw.created_at && typeof raw.created_at === "object" ? raw.created_at.s : raw.created_at;
     const tags = parseTags(raw.tags);
     let previewUrl = raw.preview_url || undefined;
-    if (previewUrl && /\.avif(?:[?#]|$)/i.test(previewUrl) && raw.sample_url) {
-        previewUrl = raw.sample_url;
+    if (!previewUrl || isVideoUrl(previewUrl)) {
+        previewUrl = raw.sample_url && !isVideoUrl(raw.sample_url) ? raw.sample_url : undefined;
     }
 
     const img: IImage = {
@@ -127,10 +141,6 @@ function buildImageFromJson(raw: any): IImage | undefined {
     if (!img.sample_url) {
         img.sample_url = img.file_url;
     }
-    if (!img.preview_url) {
-        img.preview_url = img.sample_url || img.file_url;
-    }
-
     const tokens: { [key: string]: any } = {};
     if (raw.fav_count !== undefined && raw.fav_count !== null) {
         tokens["fav_count"] = raw.fav_count;
@@ -156,11 +166,9 @@ function parseSearchJson(src: string): IParsedSearch | IError {
         return { error: "Invalid JSON response from Sankaku: " + src.substring(0, 200) };
     }
 
-    if (json && json.error) {
-        return { error: String(json.error) };
-    }
-    if (json && json.success === false) {
-        return { error: String(json.code || json.message || "Unknown Sankaku API error") };
+    const error = getApiError(json);
+    if (error) {
+        return { error };
     }
 
     const data = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
@@ -185,8 +193,9 @@ function parseDetailsJson(src: string): IImage {
         throw new Error("Invalid JSON response from Sankaku: " + src.substring(0, 200));
     }
 
-    if (json && json.error) {
-        throw new Error(String(json.error));
+    const error = getApiError(json);
+    if (error) {
+        throw new Error(error);
     }
 
     let data = json && json.data !== undefined ? json.data : json;
@@ -210,8 +219,9 @@ function parseTagsJson(src: string): IParsedTags | IError {
         return { error: "Invalid JSON response from Sankaku: " + src.substring(0, 200) };
     }
 
-    if (json && json.error) {
-        return { error: String(json.error) };
+    const error = getApiError(json);
+    if (error) {
+        return { error };
     }
 
     const data = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);

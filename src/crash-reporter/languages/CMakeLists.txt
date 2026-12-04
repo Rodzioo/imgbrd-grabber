@@ -1,3 +1,4 @@
+cmake_minimum_required(VERSION 3.5)
 set_directory_properties(PROPERTIES CLEAN_NO_CUSTOM 1) # Don't delete TS files
 
 find_package(Qt6 COMPONENTS LinguistTools REQUIRED)
