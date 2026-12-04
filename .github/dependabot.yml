@@ -4,5 +4,7 @@ updates:
   - package-ecosystem: "github-actions"
     target-branch: "develop"
     directory: "/"
-    schedule:
+    schedule: 
+      package-ecosystem: "Bundler",
+      package-ecosystem: "npm"
       interval: "weekly"
