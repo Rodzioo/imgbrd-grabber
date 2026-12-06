@@ -41,7 +41,8 @@
 # of the authors and should not be interpreted as representing official policies,
 # either expressed or implied, of the FreeBSD Project.
 #=============================================================================
-
+set(QT_INCLUDE_DIR '/usr/include/qt6')
+set(QT_LIBRARY_DIR '/usr/lib'
 
 find_path ( QSCINTILLA_INCLUDE_DIR
   NAMES qsciscintilla.h
@@ -80,7 +81,7 @@ endif ()
 
 
 find_library ( QSCINTILLA_LIBRARY
-  NAMES qscintilla qscintilla2 libqscintilla2 qscintilla2_qt5 qscintilla2_qt6
+  NAMES qscintilla qscintilla2 libqscintilla2_qt6 libqscintilla2 qscintilla2_qt5 qscintilla2_qt6
   HINTS ${QT_LIBRARY_DIR}
 )
 

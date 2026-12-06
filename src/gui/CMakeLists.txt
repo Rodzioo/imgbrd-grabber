@@ -55,7 +55,7 @@ endif()
 
 # QScintilla
 if(USE_QSCINTILLA)
-	set(QT_INCLUDE_DIR "${QT6_INSTALL_PREFIX}/include")
+	set(QT_INCLUDE_DIR "${QT6_INSTALL_PREFIX}/include/qt6")
 	set(QT_LIBRARY_DIR "${QT6_INSTALL_PREFIX}/lib")
 	find_package(QScintilla)
 	if(QSCINTILLA_FOUND)
