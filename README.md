@@ -96,6 +96,7 @@ You can add additional sources very easily, but here's a short list of some sour
 * Konachan
 * rule34
 * safebooru
+* Sankaku
 * Anime-Pictures
 * behoimi
 * Zerochan
@@ -106,6 +107,7 @@ See the [Compilation](https://bionus.github.io/imgbrd-grabber/docs/compilation.h
 
 * Linux: run `./build.sh` at the root of the repository
 * macOS: run `./build-mac.sh` at the root of the repository
+* windows: run `.\scripts\build-windows-ninja.ps1 or build-windows-nmake.ps1 (make sure to edit QtRoot and OpenSslRoot according to your environment)
 
 ## Contributors
 <!-- ALL-CONTRIBUTORS-LIST:START -->
