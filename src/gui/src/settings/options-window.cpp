@@ -65,6 +65,18 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 
 	setAttribute(Qt::WA_DeleteOnClose);
 	ui->setupUi(this);
+	connect(ui->buttonMpvPath, &QPushButton::clicked, this, [this]() {
+		const QString path = QFileDialog::getOpenFileName(this, tr("Select mpv executable"), ui->lineMpvPath->text());
+		if (!path.isEmpty()) {
+			ui->lineMpvPath->setText(path);
+		}
+	});
+	connect(ui->buttonMpvInputConf, &QPushButton::clicked, this, [this]() {
+		const QString path = QFileDialog::getOpenFileName(this, tr("Select mpv input configuration"), ui->lineMpvInputConf->text(), tr("Configuration files (input.conf);;All files (*)"));
+		if (!path.isEmpty()) {
+			ui->lineMpvInputConf->setText(path);
+		}
+	});
 
 	QSettings *settings = profile->getSettings();
 	setupDialogShortcuts(this, settings);
@@ -447,6 +459,10 @@ OptionsWindow::OptionsWindow(Profile *profile, ThemeLoader *themeLoader, QWidget
 	ui->checkViewerViewSamples->setChecked(settings->value("Viewer/viewSamples", false).toBool());
 	ui->checkViewerScaleUp->setChecked(settings->value("Viewer/scaleUp", false).toBool());
 	ui->checkViewerUseVideoPlayer->setChecked(settings->value("Viewer/useVideoPlayer", true).toBool());
+	ui->checkViewerUseMpv->setChecked(settings->value("Viewer/useMpv", false).toBool());
+	ui->lineMpvPath->setText(settings->value("Viewer/mpvPath").toString());
+	ui->lineMpvInputConf->setText(settings->value("Viewer/mpvInputConf").toString());
+	ui->lineMpvOptions->setText(settings->value("Viewer/mpvOptions").toString());
 	ui->checkViewerVideoControls->setChecked(settings->value("Viewer/showVideoPlayerControls", true).toBool());
 	ui->checkViewerGifControls->setChecked(settings->value("Viewer/showGifPlayerControls", true).toBool());
 	const QStringList imageTagOrder { "type", "name", "count" };
@@ -1571,6 +1587,10 @@ void OptionsWindow::save()
 	settings->setValue("Viewer/viewSamples", ui->checkViewerViewSamples->isChecked());
 	settings->setValue("Viewer/scaleUp", ui->checkViewerScaleUp->isChecked());
 	settings->setValue("Viewer/useVideoPlayer", ui->checkViewerUseVideoPlayer->isChecked());
+	settings->setValue("Viewer/useMpv", ui->checkViewerUseMpv->isChecked());
+	settings->setValue("Viewer/mpvPath", ui->lineMpvPath->text());
+	settings->setValue("Viewer/mpvInputConf", ui->lineMpvInputConf->text());
+	settings->setValue("Viewer/mpvOptions", ui->lineMpvOptions->text());
 	settings->setValue("Viewer/showVideoPlayerControls", ui->checkViewerVideoControls->isChecked());
 	settings->setValue("Viewer/showGifPlayerControls", ui->checkViewerGifControls->isChecked());
 	const QStringList imageTagOrder { "type", "name", "count" };

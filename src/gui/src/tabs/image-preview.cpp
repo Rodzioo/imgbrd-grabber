@@ -145,8 +145,17 @@ void ImagePreview::finishedLoadingPreview()
 
 	// Loading error
 	if (m_reply->error() != NetworkReply::NetworkError::NoError) {
+		if (trySampleFallback()) {
+			return;
+		}
+
 		// Retry with JPG in case the original thumbnail had a weird extension
 		const QString ext = getExtension(m_reply->url());
+		if (ext.compare("avif", Qt::CaseInsensitive) == 0) {
+			log(QStringLiteral("Error loading thumbnail (%1)").arg(m_reply->errorString()), Logger::Error);
+			finishedLoading();
+			return;
+		}
 		if (!ext.isEmpty() && ext != "jpg") {
 			log(QStringLiteral("Error loading thumbnail (%1), new try with extension JPG").arg(m_reply->errorString()), Logger::Warning);
 			m_thumbnailUrl = setExtension(m_reply->url(), "jpg");
@@ -163,6 +172,9 @@ void ImagePreview::finishedLoadingPreview()
 	QPixmap thumbnail;
 	thumbnail.loadFromData(m_reply->readAll());
 	if (thumbnail.isNull()) {
+		if (trySampleFallback()) {
+			return;
+		}
 		log(QStringLiteral("One of the thumbnails is empty (`%1`).").arg(m_reply->url().toString()), Logger::Error);
 		finishedLoading();
 		return;
@@ -170,6 +182,25 @@ void ImagePreview::finishedLoadingPreview()
 	m_image->setPreviewImage(thumbnail);
 
 	finishedLoading();
+}
+
+bool ImagePreview::trySampleFallback()
+{
+	if (getExtension(m_thumbnailUrl).compare("avif", Qt::CaseInsensitive) != 0) {
+		return false;
+	}
+
+	const QUrl sampleUrl = m_image->url(Image::Size::Sample);
+	const QString sampleExtension = getExtension(sampleUrl).toLower();
+	static const QStringList imageExtensions { "avif", "bmp", "gif", "jpg", "jpeg", "png", "webp" };
+	if (!sampleUrl.isValid() || sampleUrl == m_thumbnailUrl || sampleUrl == m_image->url(Image::Size::Full)
+		|| !imageExtensions.contains(sampleExtension)) {
+		return false;
+	}
+
+	m_thumbnailUrl = sampleUrl;
+	load();
+	return true;
 }
 
 void ImagePreview::finishedLoading()

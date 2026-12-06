@@ -38,6 +38,7 @@ class ImagePreview : public QObject
 	protected:
 		void showLoadingMessage();
 		void finishedLoading();
+		bool trySampleFallback();
 
 	protected slots:
 		void finishedLoadingPreview();

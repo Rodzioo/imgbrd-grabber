@@ -1,4 +1,11 @@
-cmake_minimum_required(VERSION 3.2)
+cmake_minimum_required(VERSION 3.8)
+
+if((NOT DEFINED VERSION) OR ((DEFINED NIGHTLY) AND (NIGHTLY MATCHES "1")))
+    set(VERSION "7.14.0")
+else()
+    string(REGEX REPLACE "^v" "" VERSION "${VERSION}")
+endif()
+project(Grabber VERSION ${VERSION})
 
 enable_testing()
 
@@ -9,8 +16,8 @@ set(CMAKE_AUTORCC ON)
 set(ignoreMe "${QT_QMAKE_EXECUTABLE}") # Ignore "Manually-specified variables were not used by the project" warnings
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/")
 
-# Use C++ 11 standard
-set(CMAKE_CXX_STANDARD 11)
+# Use C++ 17 standard
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -38,13 +45,6 @@ endif()
 
 # Disable Qt dependency walking warnings
 set(QT_SILENCE_MISSING_DEPENDENCY_TARGET_WARNING ON)
-
-if((NOT DEFINED VERSION) OR ((DEFINED NIGHTLY) AND (NIGHTLY MATCHES "1")))
-	set(VERSION "7.14.0")
-else()
-	string(REGEX REPLACE "^v" "" VERSION "${VERSION}")
-endif()
-project(Grabber VERSION ${VERSION})
 
 if(NOT DEFINED VERSION_PLATFORM)
 	if(CMAKE_SYSTEM_PROCESSOR MATCHES "[aA][mM][dD]64")
@@ -150,7 +150,6 @@ install(DIRECTORY "sites" DESTINATION "share/Grabber"
 	PATTERN "tslint.json" EXCLUDE
 	PATTERN "*.ts" EXCLUDE
 	PATTERN "resources" EXCLUDE
-	PATTERN "Sankaku" EXCLUDE
 	PATTERN "Tumblr" EXCLUDE)
 install(FILES "dist/linux/org.bionus.Grabber.desktop" DESTINATION "share/applications")
 install(FILES "dist/linux/hicolor/48x48/grabber.png" DESTINATION "share/icons/hicolor/48x48/apps")
@@ -162,3 +161,4 @@ add_subdirectory(sites)
 add_dependencies(gui sites)
 add_dependencies(gui-qml sites)
 add_dependencies(cli sites)
+add_dependencies(lib-tests sites)

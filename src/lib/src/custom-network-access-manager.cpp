@@ -4,6 +4,8 @@
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
+#include <QSslError>
+#include <QStringList>
 #include "functions.h"
 #include "logger.h"
 #include "vendor/qcustomnetworkreply.h"
@@ -28,6 +30,10 @@ QNetworkReply *CustomNetworkAccessManager::makeErrorReply(const QNetworkRequest 
 	if (code == QLatin1String("404")) {
 		reply->setHttpStatusCode(404, "Not Found");
 		reply->setNetworkError(QNetworkReply::ContentNotFoundError, QStringLiteral("Not Found"));
+	} else if (code == QLatin1String("429") || code == QLatin1String("503") || code == QLatin1String("509")) {
+		const int statusCode = code.toInt();
+		reply->setHttpStatusCode(statusCode, "Retryable error");
+		reply->setNetworkError(QNetworkReply::UnknownNetworkError, QStringLiteral("Retryable error"));
 	} else if (code == QLatin1String("cookie")) {
 		cookieJar()->insertCookie(QNetworkCookie("test_cookie", "test_value"));
 		reply->setHttpStatusCode(200, "OK");
@@ -58,7 +64,7 @@ QNetworkReply *CustomNetworkAccessManager::makeTestReply(const QNetworkRequest &
 	}
 
 	// Error testing
-	if (path == QLatin1String("404") || path == QLatin1String("500") || path == QLatin1String("cookie") || path == QLatin1String("redirect")) {
+	if (path == QLatin1String("404") || path == QLatin1String("429") || path == QLatin1String("500") || path == QLatin1String("503") || path == QLatin1String("509") || path == QLatin1String("cookie") || path == QLatin1String("redirect")) {
 		return makeErrorReply(request, path);
 	}
 
@@ -125,22 +131,30 @@ QNetworkReply *CustomNetworkAccessManager::post(const QNetworkRequest &request, 
 	return QNetworkAccessManager::post(request, data);
 }
 
+void CustomNetworkAccessManager::setIgnoreSslErrors(bool ignore)
+{
+	m_ignoreSslErrors = ignore;
+}
+
 /**
- * Log SSL errors in debug mode only.
+ * Report SSL errors while preserving Qt's default certificate rejection.
  *
- * @param reply		The network reply who generated the SSL errors
+ * @param reply		The network reply that generated the SSL errors
  * @param errors	The list of SSL errors that occurred
  */
 void CustomNetworkAccessManager::sslErrorHandler(QNetworkReply *reply, const QList<QSslError> &errors)
 {
-	#ifdef QT_DEBUG
-		qDebug() << errors;
-	#else
-		Q_UNUSED(errors)
-	#endif
-	#ifndef TEST
+	QStringList errorMessages;
+	errorMessages.reserve(errors.size());
+	for (const QSslError &error : errors) {
+		errorMessages.append(error.errorString());
+	}
+
+	const QString message = QStringLiteral("TLS certificate validation failed for site '%1': %2. ").arg(reply->url().host().isEmpty() ? QStringLiteral("unknown") : reply->url().host(), errorMessages.join(QStringLiteral("; ")));
+	if (m_ignoreSslErrors) {
+		log(message + QStringLiteral("Connection allowed by the site's ignoreSslErrors setting."), Logger::Warning);
 		reply->ignoreSslErrors();
-	#else
-		Q_UNUSED(reply)
-	#endif
+	} else {
+		log(message + QStringLiteral("Connection rejected."), Logger::Error);
+	}
 }

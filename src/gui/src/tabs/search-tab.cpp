@@ -4,6 +4,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPalette>
 #include <QSet>
 #include <QShortcut>
 #include <QtMath>
@@ -252,7 +253,9 @@ QStringList SearchTab::reasonsToFail(Page *page, const QStringList &completion, 
 
 		if (c > 0) {
 			QStringList res = results.values(), cl = clean.values();
-			*meant = QString(R"(<a href="%1" style="color:black;text-decoration:none;">%2</a>)").arg(cl.join(" ").toHtmlEscaped(), res.join(" "));
+			const QString linkColor = palette().color(QPalette::Link).name(QColor::HexRgb);
+			*meant = QString(R"(<a href="%1" style="color:%3;text-decoration:none;">%2</a>)")
+				.arg(cl.join(" ").toHtmlEscaped(), res.join(" ").toHtmlEscaped(), linkColor);
 		}
 	}
 
@@ -1493,8 +1496,13 @@ void SearchTab::setFavoriteImage(const QString &name)
 
 	for (Favorite &fav : m_favorites) {
 		if (fav.getName() == name) {
-			fav.setImage(m_images.first()->previewImage());
-			m_profile->emitFavorite();
+			const auto image = std::find_if(m_images.constBegin(), m_images.constEnd(), [&name](const QSharedPointer<Image> &image) {
+				return image->hasTag(name);
+			});
+			if (image != m_images.constEnd()) {
+				fav.setImage((*image)->previewImage());
+				m_profile->emitFavorite();
+			}
 			return;
 		}
 	}
