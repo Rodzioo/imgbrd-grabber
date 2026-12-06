@@ -41,9 +41,6 @@
 # of the authors and should not be interpreted as representing official policies,
 # either expressed or implied, of the FreeBSD Project.
 #=============================================================================
-set(QT_INCLUDE_DIR '/usr/include/qt6')
-set(QT_LIBRARY_DIR '/usr/lib'
-
 find_path ( QSCINTILLA_INCLUDE_DIR
   NAMES qsciscintilla.h
   HINTS ${QT_INCLUDE_DIR}
